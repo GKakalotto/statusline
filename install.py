@@ -1,57 +1,57 @@
 #!/usr/bin/env python3
 """
-Top-level installer for the merged statusline repo.
-
-Offers each sub-installer (claude/install.py, codebuddy/install.py) in order
-and runs it only if confirmed. No validation is performed on the answers or
-on the sub-installer's exit code -- just run what the user confirms.
+Install the Claude Code status line:
+  1. Copy statusline.py to ~/.claude/statusline.py
+  2. Merge the JSON below into ~/.claude/settings.json
 """
 
+import json
 import os
-import subprocess
-import sys
+import shutil
 
-# Sub-installers, in the order they should be offered.
-SUB_INSTALLERS = [
-    ("Claude Code", "claude/install.py"),
-    ("Code Buddy", "codebuddy/install.py"),
-]
-
-
-def prompt(message):
-    """Ask a yes/no question. No strict validation: any answer starting with
-    y/Y (or 'yes' / '是') counts as yes, everything else is treated as no."""
-    try:
-        answer = input(message + " [y/N]: ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return False
-    return answer in ("y", "yes", "是")
-
-
-def run_installer(label, rel_path):
-    here = os.path.dirname(os.path.abspath(__file__))
-    script = os.path.join(here, rel_path)
-    if not os.path.isfile(script):
-        print("[skip] " + label + ": " + rel_path + " not found")
-        return
-    print()
-    print("=== Running " + label + " installer (" + rel_path + ") ===")
-    # Run directly; exit code is intentionally NOT checked (no verification).
-    subprocess.run([sys.executable, script])
+SETTINGS_OVERRIDE = {
+    "statusLine": {
+        "type": "command",
+        "command": "python3 ~/.claude/statusline.py",
+        "padding": 0,
+        "refreshInterval": 1,
+    },
+    "verbose": True,
+}
 
 
 def main():
-    print("Merged statusline installer")
-    print("I'll offer each sub-installer in order. Say y/N to each.")
-    print()
-    for label, rel_path in SUB_INSTALLERS:
-        if prompt("Run the " + label + " installer?"):
-            run_installer(label, rel_path)
-        else:
-            print("[skip] " + label + " installer")
-    print()
-    print("All done.")
+    claude_dir = os.path.expanduser("~/.claude")
+    os.makedirs(claude_dir, exist_ok=True)
+
+    statusline_dst = os.path.join(claude_dir, "statusline.py")
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "statusline.py")
+    shutil.copy2(src, statusline_dst)
+    print(f"Copied statusline.py -> {statusline_dst}")
+
+    settings_path = os.path.join(claude_dir, "settings.json")
+    settings = {}
+    if os.path.exists(settings_path):
+        try:
+            with open(settings_path, "r", encoding="utf-8") as f:
+                settings = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            settings = {}
+
+    def deep_merge(base, override):
+        for k, v in override.items():
+            if k in base and isinstance(base[k], dict) and isinstance(v, dict):
+                deep_merge(base[k], v)
+            else:
+                base[k] = v
+
+    deep_merge(settings, SETTINGS_OVERRIDE)
+
+    with open(settings_path, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"Updated settings: {settings_path}")
+    print("Done. Restart Claude Code to apply the status line.")
 
 
 if __name__ == "__main__":
